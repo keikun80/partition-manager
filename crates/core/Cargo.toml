@@ -1,0 +1,9 @@
+[package]
+name = "exfat-core"
+description = "OS-independent exFAT parsing, checking and growing"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+thiserror.workspace = true

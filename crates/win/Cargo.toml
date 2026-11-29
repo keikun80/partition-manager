@@ -1,0 +1,12 @@
+[package]
+name = "exfat-win"
+description = "Windows raw disk, partition layout and volume locking"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+exfat-core.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
