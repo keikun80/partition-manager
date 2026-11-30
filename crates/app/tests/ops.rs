@@ -90,7 +90,7 @@ fn interrupted_extend_reports_journal_and_recovers() {
     let err = ops::prepare_extend(&spec, &opts).unwrap().run(&mut |_| {}).unwrap_err();
     let ee = err.downcast_ref::<ExtendError>().expect("an ExtendError");
     assert_eq!(ee.journal.as_deref(), Some(journal.as_path()));
-    assert!(ee.message.contains("exfat-grow recover --image"));
+    assert!(ee.message.contains("partition-manager recover --image"));
 
     let summary = ops::inspect_journal(&journal).unwrap();
     assert!(!summary.complete);

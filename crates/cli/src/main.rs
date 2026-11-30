@@ -13,7 +13,7 @@ use exfat_core::grow::{GrowKind, GrowPlan, Stage};
 use exfat_core::mkfs::{self, MkfsOptions};
 
 #[derive(Parser)]
-#[command(name = "exfat-grow", version, about = "Grow exFAT partitions into adjacent free space")]
+#[command(name = "partition-manager", version, about = "inhauslab Partition Manager: grow exFAT partitions into adjacent free space")]
 struct Cli {
     #[command(subcommand)]
     cmd: Cmd,

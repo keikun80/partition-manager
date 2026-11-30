@@ -1,6 +1,6 @@
 [package]
 name = "exfat-app"
-description = "Shared extend/recover workflows for the exfat-grow CLI and GUI"
+description = "Shared extend/recover workflows for the partition-manager CLI and GUI"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

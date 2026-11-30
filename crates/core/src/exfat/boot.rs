@@ -14,7 +14,7 @@ pub const MAX_CLUSTER_COUNT: u32 = 0xFFFF_FFF5;
 
 const JUMP: [u8; 3] = [0xEB, 0x76, 0x90];
 const FS_NAME: &[u8; 8] = b"EXFAT   ";
-/// FileSystemName while an exfat-grow commit is in progress. It makes the OS
+/// FileSystemName while an partition-manager commit is in progress. It makes the OS
 /// treat the volume as unformatted (RAW), so nothing mounts and writes to a
 /// half-updated volume before `recover` runs.
 pub const IN_PROGRESS_NAME: &[u8; 8] = b"EXFATGRW";
@@ -55,8 +55,8 @@ impl BootSector {
         }
         if &s[3..11] == IN_PROGRESS_NAME {
             return Err(Error::Precondition(
-                "an exfat-grow operation on this volume was interrupted; \
-                 run `exfat-grow recover` with its journal (do not format the volume)"
+                "an partition-manager operation on this volume was interrupted; \
+                 run `partition-manager recover` with its journal (do not format the volume)"
                     .into(),
             ));
         }

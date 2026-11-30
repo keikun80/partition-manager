@@ -106,7 +106,7 @@ pub struct App {
 fn default_journal_path() -> String {
     let base = std::env::var("LOCALAPPDATA").unwrap_or_else(|_| std::env::temp_dir().to_string_lossy().into_owned());
     let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    PathBuf::from(base).join("exfat-grow").join("journals").join(format!("extend-{secs}.jnl")).to_string_lossy().into_owned()
+    PathBuf::from(base).join("partition-manager").join("journals").join(format!("extend-{secs}.jnl")).to_string_lossy().into_owned()
 }
 
 fn demo_disks() -> Vec<DiskEntry> {
@@ -402,7 +402,7 @@ impl App {
 
     fn top_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.heading("exFAT 파티션 확장");
+            ui.heading("inhauslab Partition Manager");
             ui.separator();
             let busy = self.busy.is_some();
             ui.add_enabled_ui(!busy, |ui| {

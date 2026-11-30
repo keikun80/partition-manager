@@ -672,7 +672,7 @@ checksum = "0b5343afd4a8365a643ac588dab4cf234a190c7f6c88c9f6dd6ffe00837661b7"
 
 [[package]]
 name = "exfat-app"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "exfat-core",
@@ -681,37 +681,14 @@ dependencies = [
 
 [[package]]
 name = "exfat-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "thiserror 2.0.21",
 ]
 
 [[package]]
-name = "exfat-grow"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "clap",
- "exfat-app",
- "exfat-core",
- "winresource",
-]
-
-[[package]]
-name = "exfat-grow-gui"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "eframe",
- "exfat-app",
- "exfat-core",
- "exfat-win",
- "winresource",
-]
-
-[[package]]
 name = "exfat-win"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "exfat-core",
  "windows-sys 0.61.2",
@@ -1676,6 +1653,29 @@ dependencies = [
  "redox_syscall 0.5.18",
  "smallvec",
  "windows-link",
+]
+
+[[package]]
+name = "partition-manager"
+version = "0.1.1"
+dependencies = [
+ "anyhow",
+ "clap",
+ "exfat-app",
+ "exfat-core",
+ "winresource",
+]
+
+[[package]]
+name = "partition-manager-gui"
+version = "0.1.1"
+dependencies = [
+ "anyhow",
+ "eframe",
+ "exfat-app",
+ "exfat-core",
+ "exfat-win",
+ "winresource",
 ]
 
 [[package]]

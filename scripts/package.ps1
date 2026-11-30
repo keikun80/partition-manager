@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Builds the release executables and packs them into dist\exfat-grow-<version>-windows-x64.zip
+  Builds the release executables and packs them into dist\partition-manager-<version>-windows-x64.zip
   together with README, LICENSE and CHANGELOG, plus a SHA256SUMS.txt.
 
 .EXAMPLE
@@ -18,17 +18,17 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "tests failed" }
     }
     if (-not $SkipBuild) {
-        cargo build --release --locked -q -p exfat-grow -p exfat-grow-gui
+        cargo build --release --locked -q -p partition-manager -p partition-manager-gui
         if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
     }
 
-    $name = "exfat-grow-$version-windows-x64"
+    $name = "partition-manager-$version-windows-x64"
     $dist = [IO.Path]::Combine($root, "dist")
     $stage = [IO.Path]::Combine($dist, $name)
     if ([IO.Directory]::Exists($stage)) { [IO.Directory]::Delete($stage, $true) }
     [IO.Directory]::CreateDirectory($stage) | Out-Null
 
-    foreach ($f in "target\release\exfat-grow.exe", "target\release\exfat-grow-gui.exe", "README.md", "LICENSE", "CHANGELOG.md") {
+    foreach ($f in "target\release\partition-manager.exe", "target\release\partition-manager-gui.exe", "README.md", "LICENSE", "CHANGELOG.md") {
         $src = [IO.Path]::Combine($root, $f)
         [IO.File]::Copy($src, [IO.Path]::Combine($stage, [IO.Path]::GetFileName($f)), $true)
     }

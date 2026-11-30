@@ -1,9 +1,9 @@
-# exfat-grow
+# inhauslab Partition Manager
 
-exFAT 파티션을 **데이터를 지우지 않고** 바로 뒤의 빈(할당되지 않은) 공간까지 늘리는 Windows용 도구입니다.
+Windows용 파티션 관리 도구입니다. 현재는 exFAT 파티션을 **데이터를 지우지 않고** 바로 뒤의 빈(할당되지 않은) 공간까지 늘리는 Windows용 도구입니다.
 Windows 디스크 관리와 `diskpart extend`는 NTFS·ReFS만 확장할 수 있어서 exFAT는 늘릴 수 없는데, 이 도구가 그 일을 합니다.
 
-- GUI(`exfat-grow-gui.exe`)와 명령줄(`exfat-grow.exe`)을 함께 제공합니다.
+- GUI(`partition-manager-gui.exe`)와 명령줄(`partition-manager.exe`)을 함께 제공합니다.
 - FAT 영역이 모자라면 클러스터 힙을 옮기는 **FAT 재배치**까지 자동으로 처리합니다.
 - 모든 덮어쓰기는 **실행 취소 저널**에 먼저 기록되므로, 중간에 전원이 꺼져도 원래 상태로 되돌릴 수 있습니다.
 
@@ -21,10 +21,10 @@ Windows 디스크 관리와 `diskpart extend`는 NTFS·ReFS만 확장할 수 있
 
 ## GUI 사용법
 
-1. `exfat-grow-gui.exe`를 실행합니다. 관리자 권한이 아니면 상단 배너의 **관리자 권한으로 다시 실행**을 누르세요.
+1. `partition-manager-gui.exe`를 실행합니다. 관리자 권한이 아니면 상단 배너의 **관리자 권한으로 다시 실행**을 누르세요.
 2. 디스크 맵에서 exFAT 파티션(파란색)을 클릭합니다. 늘어날 공간이 초록색으로 표시되고 계획 미리보기가 나옵니다.
 3. 크기(최대 또는 직접 입력)와 저널 위치를 확인합니다.
-   기본 저널 위치는 `%LOCALAPPDATA%\exfat-grow\journals`이며, 대상이 시스템 디스크(C:가 있는 디스크)라면 다른 디스크로 바꿔야 합니다.
+   기본 저널 위치는 `%LOCALAPPDATA%\partition-manager\journals`이며, 대상이 시스템 디스크(C:가 있는 디스크)라면 다른 디스크로 바꿔야 합니다.
 4. **확장…** → 백업 확인 체크 → **확장 시작**.
    작업 중에는 볼륨이 잠깐 마운트 해제되고 창을 닫을 수 없습니다.
 
@@ -33,11 +33,11 @@ Windows 디스크 관리와 `diskpart extend`는 NTFS·ReFS만 확장할 수 있
 ## 명령줄 사용법
 
 ```powershell
-exfat-grow list                                   # 디스크, 파티션, 파티션 뒤 빈 공간
-exfat-grow check  --disk 1 --part 2               # 읽기 전용 일관성 검사
-exfat-grow plan   --disk 1 --part 2               # 무엇을 할지 미리보기 (쓰기 없음)
-exfat-grow extend --disk 1 --part 2 --journal D:\grow.jnl
-exfat-grow extend --disk 1 --part 2 --size 500G --journal D:\grow.jnl --yes
+partition-manager list                                   # 디스크, 파티션, 파티션 뒤 빈 공간
+partition-manager check  --disk 1 --part 2               # 읽기 전용 일관성 검사
+partition-manager plan   --disk 1 --part 2               # 무엇을 할지 미리보기 (쓰기 없음)
+partition-manager extend --disk 1 --part 2 --journal D:\grow.jnl
+partition-manager extend --disk 1 --part 2 --size 500G --journal D:\grow.jnl --yes
 ```
 
 | 옵션 | 설명 |
@@ -59,7 +59,7 @@ exfat-grow extend --disk 1 --part 2 --size 500G --journal D:\grow.jnl --yes
 - GUI: 실패 화면의 **지금 복구**, 또는 **중단된 작업 복구** 섹션에서 저널 파일을 선택합니다.
 - 명령줄:
   ```powershell
-  exfat-grow recover --disk 1 --part 2 --journal D:\grow.jnl
+  partition-manager recover --disk 1 --part 2 --journal D:\grow.jnl
   ```
 
 복구하면 확장 전 상태로 정확히 되돌아갑니다. 그 뒤 다시 확장하면 됩니다.
@@ -84,7 +84,7 @@ exfat-grow extend --disk 1 --part 2 --size 500G --journal D:\grow.jnl --yes
 ## 빌드
 
 ```powershell
-cargo build --release            # target\release\exfat-grow.exe, exfat-grow-gui.exe
+cargo build --release            # target\release\partition-manager.exe, partition-manager-gui.exe
 cargo test
 .\scripts\package.ps1            # dist\ 에 배포용 zip 생성
 .\scripts\e2e-vhd.ps1            # (관리자) VHD로 실제 디스크 종단 간 테스트

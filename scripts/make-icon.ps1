@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Regenerates the application icon: assets\exfat-grow.ico (16-256 px, PNG entries)
+  Regenerates the application icon: assets\partition-manager.ico (16-256 px, PNG entries)
   and assets\icon-64.rgba (raw RGBA for the egui window icon).
   The generated files are committed; run this only to change the design.
 #>
@@ -68,7 +68,7 @@ for ($i = 0; $i -lt $sizes.Count; $i++) {
 }
 foreach ($p in $pngs) { $bw.Write($p) }
 $bw.Flush()
-[IO.File]::WriteAllBytes([IO.Path]::Combine($assets, "exfat-grow.ico"), $out.ToArray())
+[IO.File]::WriteAllBytes([IO.Path]::Combine($assets, "partition-manager.ico"), $out.ToArray())
 
 # Raw RGBA 64x64 for eframe's window icon.
 $bmp = New-IconBitmap 64
@@ -85,4 +85,4 @@ $big = New-IconBitmap 256
 $big.Save([IO.Path]::Combine($assets, "icon-256.png"), [Drawing.Imaging.ImageFormat]::Png)
 $big.Dispose()
 [IO.File]::WriteAllBytes([IO.Path]::Combine($assets, "icon-64.rgba"), $rgba)
-Write-Host "wrote assets\exfat-grow.ico and assets\icon-64.rgba"
+Write-Host "wrote assets\partition-manager.ico and assets\icon-64.rgba"

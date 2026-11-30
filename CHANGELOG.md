@@ -1,6 +1,14 @@
 # Changelog
 
-## 0.1.0 — 2026-11-30
+## 0.1.1 — 2026-11-30
+
+- 제품 이름을 **inhauslab Partition Manager**로 변경
+  - 실행 파일: `exfat-grow.exe` → `partition-manager.exe`, `exfat-grow-gui.exe` → `partition-manager-gui.exe`
+  - GUI 기본 저널 폴더: `%LOCALAPPDATA%\partition-manager\journals`
+    (0.1.0에서 중단된 작업의 저널은 예전 폴더 `%LOCALAPPDATA%\exfat-grow\journals`에 있습니다)
+- 기능 변경 없음. 0.1.0이 만든 저널도 그대로 `recover`에 쓸 수 있습니다.
+
+## 0.1.0 — 2026-11-30 (exfat-grow)
 
 첫 릴리스.
 

@@ -1,12 +1,12 @@
 [package]
-name = "exfat-grow-gui"
-description = "Graphical exFAT partition grower"
+name = "partition-manager-gui"
+description = "inhauslab Partition Manager (GUI)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [[bin]]
-name = "exfat-grow-gui"
+name = "partition-manager-gui"
 path = "src/main.rs"
 
 [dependencies]

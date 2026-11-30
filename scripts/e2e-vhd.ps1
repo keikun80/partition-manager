@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  End-to-end test of exfat-grow on real Windows-formatted exFAT volumes in VHDX files.
+  End-to-end test of partition-manager on real Windows-formatted exFAT volumes in VHDX files.
 
 .DESCRIPTION
   For each scenario: creates a VHDX, partitions it (GPT or MBR), formats a
@@ -11,10 +11,10 @@
   (using a build with the `fault-injection` feature) and check that:
     - Windows does not mount the half-updated volume as exFAT
     - the partition was not resized
-    - `recover` restores it: chkdsk and exfat-grow check pass, hashes unchanged
+    - `recover` restores it: chkdsk and partition-manager check pass, hashes unchanged
 
   Finally `extend` runs for real and the script checks:
-    - exfat-grow check and Windows chkdsk (read-only) pass
+    - partition-manager check and Windows chkdsk (read-only) pass
     - the partition and volume grew to the end of the free space
     - every file hash is unchanged and the volume is still writable
 
@@ -24,7 +24,7 @@
   powershell -ExecutionPolicy Bypass -File scripts\e2e-vhd.ps1
 #>
 param(
-    [string]$WorkDir = (Join-Path $env:TEMP "exfat-grow-e2e"),
+    [string]$WorkDir = (Join-Path $env:TEMP "partition-manager-e2e"),
     [switch]$SkipBuild,
     [switch]$Keep
 )
@@ -42,12 +42,12 @@ if (-not $SkipBuild) {
     try {
         cargo build --release -q
         if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
-        cargo build --release -q -p exfat-grow --features fault-injection --target-dir target\fi
+        cargo build --release -q -p partition-manager --features fault-injection --target-dir target\fi
         if ($LASTEXITCODE -ne 0) { throw "cargo build (fault-injection) failed" }
     } finally { Pop-Location }
 }
-$Exe = Join-Path $root "target\release\exfat-grow.exe"
-$FiExe = Join-Path $root "target\fi\release\exfat-grow.exe"
+$Exe = Join-Path $root "target\release\partition-manager.exe"
+$FiExe = Join-Path $root "target\fi\release\partition-manager.exe"
 foreach ($e in $Exe, $FiExe) { if (-not (Test-Path $e)) { throw "$e not found (build first or drop -SkipBuild)" } }
 New-Item -ItemType Directory -Force $WorkDir | Out-Null
 
@@ -127,7 +127,7 @@ function Wait-ExFat([int]$disk, [int]$num) {
     throw "partition was not remounted as exFAT (file system: '$($s.FileSystem)')"
 }
 
-# chkdsk, exfat-grow check and file hashes.
+# chkdsk, partition-manager check and file hashes.
 function Assert-Intact([int]$disk, [int]$num, $before, [string]$when) {
     $s = Wait-ExFat $disk $num
     $letter = "$($s.Letter):"
@@ -135,7 +135,7 @@ function Assert-Intact([int]$disk, [int]$num, $before, [string]$when) {
     if ($LASTEXITCODE -ne 0) { throw "chkdsk reported problems $($when):`n$($chk -join "`n")" }
     Write-VolumeCache -DriveLetter $s.Letter
     $out = & $Exe check --disk $disk --part $num
-    if ($LASTEXITCODE -ne 0) { throw "exfat-grow check failed $($when):`n$($out -join "`n")" }
+    if ($LASTEXITCODE -ne 0) { throw "partition-manager check failed $($when):`n$($out -join "`n")" }
     $after = Get-Hashes "$letter\"
     $bad = @($before.Keys | Where-Object { $after[$_] -ne $before[$_] })
     if ($bad.Count -gt 0 -or $after.Count -ne $before.Count) {
@@ -194,7 +194,7 @@ foreach ($s in $scenarios) {
         Write-Host "$($before.Count) files written"
         Write-VolumeCache -DriveLetter $st.Letter  # raw reads below must see the metadata
         & $Exe check --disk $disk --part $num | Select-Object -Last 1
-        if ($LASTEXITCODE -ne 0) { throw "exfat-grow check failed before growing" }
+        if ($LASTEXITCODE -ne 0) { throw "partition-manager check failed before growing" }
 
         $grown = $false
         if ($s.Crash.Count -gt 0) { Write-Host "crash/recover cycles:" }

@@ -243,7 +243,7 @@ impl PreparedExtend {
         // The added space is unallocated until then, so writing there is allowed.
         std::fs::create_dir_all(parent_dir(&journal)).ok();
         let mut j = Journal::create(&journal, &header).with_context(|| format!("creating journal {}", journal.display()))?;
-        let recover_cmd = format!("exfat-grow recover {args} --journal {}", journal.display());
+        let recover_cmd = format!("partition-manager recover {args} --journal {}", journal.display());
         if let Err(e) = apply(&mut opened.dev, &tx, &mut j, fault, on) {
             return Err(ExtendError {
                 message: format!("{e}\nthe volume may be inconsistent. Do not use it; restore it with:\n  {recover_cmd}"),
@@ -272,7 +272,7 @@ impl PreparedExtend {
                 return Err(ExtendError {
                     message: format!(
                         "{e:#}\nthe file system was grown but the partition could not be extended. Either retry with:\n  \
-                         exfat-grow extend {args} --journal <new journal>\nor undo with:\n  {recover_cmd}"
+                         partition-manager extend {args} --journal <new journal>\nor undo with:\n  {recover_cmd}"
                     ),
                     journal: Some(journal),
                 }

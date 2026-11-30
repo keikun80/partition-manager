@@ -1,6 +1,6 @@
 [package]
-name = "exfat-grow"
-description = "Grow exFAT partitions into adjacent free space"
+name = "partition-manager"
+description = "inhauslab Partition Manager (CLI): grow exFAT partitions into adjacent free space"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

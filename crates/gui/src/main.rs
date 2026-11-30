@@ -1,4 +1,4 @@
-//! exfat-grow GUI (egui). Windows only.
+//! inhauslab Partition Manager GUI (egui). Windows only.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -14,14 +14,14 @@ fn main() -> eframe::Result {
     let icon = egui::IconData { rgba: include_bytes!("../../../assets/icon-64.rgba").to_vec(), width: 64, height: 64 };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title(concat!("exFAT 파티션 확장 ", env!("CARGO_PKG_VERSION")))
+            .with_title(concat!("inhauslab Partition Manager ", env!("CARGO_PKG_VERSION")))
             .with_icon(std::sync::Arc::new(icon))
             .with_inner_size([1040.0, 700.0])
             .with_min_inner_size([760.0, 480.0]),
         ..Default::default()
     };
     eframe::run_native(
-        "exfat-grow",
+        "partition-manager",
         options,
         Box::new(|cc| {
             install_fonts(&cc.egui_ctx);
@@ -52,5 +52,5 @@ fn install_fonts(ctx: &eframe::egui::Context) {
 
 #[cfg(not(windows))]
 fn main() {
-    eprintln!("exfat-grow-gui runs on Windows only; use the exfat-grow CLI with --image elsewhere.");
+    eprintln!("partition-manager-gui runs on Windows only; use the partition-manager CLI with --image elsewhere.");
 }

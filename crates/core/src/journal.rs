@@ -78,7 +78,7 @@ impl JournalHeader {
         let mut magic = [0u8; 8];
         r.read_exact(&mut magic)?;
         if &magic != MAGIC {
-            return Err(bad("not an exfat-grow journal"));
+            return Err(bad("not an partition-manager journal"));
         }
         let mut b4 = [0u8; 4];
         r.read_exact(&mut b4)?;

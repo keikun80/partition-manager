@@ -1,4 +1,4 @@
-//! Windows-specific disk access for exfat-grow.
+//! Windows-specific disk access for partition-manager.
 //!
 //! - [`disk::PhysicalDisk`]: `\\.\PhysicalDriveN` as a [`exfat_core::device::BlockDevice`]
 //!   (sector-aligned unbuffered I/O, read-modify-write for unaligned access)
