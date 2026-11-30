@@ -10,6 +10,6 @@ fn main() {
         .set_manifest_file("../../assets/app.manifest")
         .set("ProductName", "exfat-grow")
         .set("FileDescription", "exFAT partition grower (GUI)")
-        .set("LegalCopyright", "Copyright (c) 2026 the exfat-grow authors. MIT License.");
+        .set("LegalCopyright", "Copyright (c) 2026 inhauslab. MIT License.");
     res.compile().expect("embedding Windows resources failed");
 }
