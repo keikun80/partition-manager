@@ -24,7 +24,7 @@ jobs:
     env:
       SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Toolchain
         run: rustup toolchain install stable --profile minimal && rustup default stable
@@ -50,7 +50,7 @@ jobs:
 
       - name: Upload unsigned executables
         id: upload-unsigned
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: unsigned-${{ env.VERSION }}
           path: unsigned/*.exe
