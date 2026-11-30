@@ -1,0 +1,101 @@
+# Builds the release on a GitHub-hosted runner, signs the executables through
+# SignPath (SignPath Foundation free OSS signing) when it is configured, and
+# publishes the GitHub Release for the pushed tag.
+#
+# SignPath configuration (repository settings):
+#   secret    SIGNPATH_API_TOKEN          token of a SignPath user with submitter rights
+#   variable  SIGNPATH_ORGANIZATION_ID
+#   variable  SIGNPATH_PROJECT_SLUG       e.g. partition-manager
+#   variable  SIGNPATH_SIGNING_POLICY_SLUG  e.g. release-signing
+# Without the secret the release is built and published unsigned.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+
+      - name: Version matches tag
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          if ("v$v" -ne "${{ github.ref_name }}") { throw "Cargo.toml version $v does not match tag ${{ github.ref_name }}" }
+          "VERSION=$v" >> $env:GITHUB_ENV
+
+      - name: Test
+        run: cargo test --workspace --locked
+
+      - name: Build
+        run: cargo build --release --locked -p partition-manager -p partition-manager-gui
+
+      - name: Collect unsigned executables
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force unsigned | Out-Null
+          Copy-Item target\release\partition-manager.exe, target\release\partition-manager-gui.exe unsigned\
+
+      - name: Upload unsigned executables
+        id: upload-unsigned
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-${{ env.VERSION }}
+          path: unsigned/*.exe
+          if-no-files-found: error
+
+      - name: Sign with SignPath
+        if: env.SIGNPATH_API_TOKEN != ''
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed
+
+      - name: Use unsigned executables (SignPath not configured)
+        if: env.SIGNPATH_API_TOKEN == ''
+        shell: pwsh
+        run: Copy-Item -Recurse unsigned signed
+
+      - name: Verify signatures
+        if: env.SIGNPATH_API_TOKEN != ''
+        shell: pwsh
+        run: |
+          foreach ($f in Get-ChildItem signed\*.exe) {
+            $s = Get-AuthenticodeSignature $f.FullName
+            "$($f.Name): $($s.Status) $($s.SignerCertificate.Subject)"
+            if ($s.Status -ne 'Valid') { throw "$($f.Name) is not validly signed" }
+          }
+
+      - name: Package
+        shell: pwsh
+        run: ./scripts/package.ps1 -SkipBuild -SkipTests -BinDir signed
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $notes = "inhauslab Partition Manager $env:VERSION`n`nSee CHANGELOG.md for changes. Verify downloads with SHA256SUMS.txt."
+          if ($env:SIGNPATH_API_TOKEN -ne '') {
+            $notes += "`n`nFree code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org)."
+          }
+          gh release create "${{ github.ref_name }}" "dist/partition-manager-$env:VERSION-windows-x64.zip" dist/SHA256SUMS.txt `
+            --title "inhauslab Partition Manager $env:VERSION" --notes $notes --verify-tag

@@ -6,7 +6,8 @@
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File scripts\package.ps1
 #>
-param([switch]$SkipBuild, [switch]$SkipTests)
+# -BinDir: take the executables from this folder (e.g. signed ones from CI) instead of target\release.
+param([switch]$SkipBuild, [switch]$SkipTests, [string]$BinDir = "")
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
@@ -28,9 +29,11 @@ try {
     if ([IO.Directory]::Exists($stage)) { [IO.Directory]::Delete($stage, $true) }
     [IO.Directory]::CreateDirectory($stage) | Out-Null
 
-    foreach ($f in "target\release\partition-manager.exe", "target\release\partition-manager-gui.exe", "README.md", "LICENSE", "CHANGELOG.md") {
-        $src = [IO.Path]::Combine($root, $f)
-        [IO.File]::Copy($src, [IO.Path]::Combine($stage, [IO.Path]::GetFileName($f)), $true)
+    $bin = if ($BinDir) { (Resolve-Path -LiteralPath $BinDir).Path } else { [IO.Path]::Combine($root, "target\release") }
+    $files = @([IO.Path]::Combine($bin, "partition-manager.exe"), [IO.Path]::Combine($bin, "partition-manager-gui.exe")) +
+        @("README.md", "LICENSE", "CHANGELOG.md" | ForEach-Object { [IO.Path]::Combine($root, $_) })
+    foreach ($src in $files) {
+        [IO.File]::Copy($src, [IO.Path]::Combine($stage, [IO.Path]::GetFileName($src)), $true)
     }
 
     $zip = [IO.Path]::Combine($dist, "$name.zip")

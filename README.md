@@ -90,6 +90,21 @@ cargo test
 .\scripts\e2e-vhd.ps1            # (관리자) VHD로 실제 디스크 종단 간 테스트
 ```
 
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+(서명은 SignPath Foundation 승인 후 릴리스부터 적용됩니다.)
+
+- 릴리스 바이너리는 이 저장소의 GitHub Actions([release.yml](.github/workflows/release.yml))가 GitHub 호스팅 러너에서 소스로부터 빌드하고, 서명 요청은 승인자가 하나씩 확인한 뒤에만 서명됩니다.
+- Committers and reviewers: [keikun80](https://github.com/keikun80)
+- Approvers: [keikun80](https://github.com/keikun80)
+
+### Privacy policy
+
+This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
+
+이 프로그램은 네트워크 통신을 하지 않습니다. 디스크와 사용자가 지정한 저널 파일에만 읽고 씁니다.
+
 ## 라이선스
 
 MIT — [LICENSE](LICENSE) 참고.
