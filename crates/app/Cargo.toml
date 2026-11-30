@@ -1,0 +1,13 @@
+[package]
+name = "exfat-app"
+description = "Shared extend/recover workflows for the exfat-grow CLI and GUI"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+exfat-core.workspace = true
+anyhow.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+exfat-win.workspace = true

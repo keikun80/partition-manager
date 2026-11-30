@@ -1,33 +1,41 @@
-//! Resolving `--image` / `--disk --part` into a device window over the volume.
+//! Resolving a target (image file or disk partition) into a device window
+//! over the volume, plus the partition-table and lock handling around it.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use clap::Args;
 use exfat_core::device::{BlockDevice, FileDevice, SubDevice};
 
-#[derive(Args, Clone)]
-pub struct Target {
-    /// Image file containing an exFAT volume
-    #[arg(long, conflicts_with_all = ["disk", "part"])]
-    pub image: Option<PathBuf>,
-    /// Byte offset of the volume inside the image (e.g. a partition start)
-    #[arg(long, default_value_t = 0)]
-    pub offset: u64,
-    /// Physical disk number (see `list`)
-    #[arg(long, requires = "part")]
-    pub disk: Option<u32>,
-    /// Partition number on that disk (see `list`)
-    #[arg(long, requires = "disk")]
-    pub part: Option<u32>,
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TargetSpec {
+    /// An image file; `offset` is the volume's byte offset inside it.
+    Image { path: PathBuf, offset: u64 },
+    /// Partition `part` (Windows partition number) of physical disk `disk`.
+    Disk { disk: u32, part: u32 },
 }
 
-impl Target {
-    pub fn describe(&self) -> String {
-        match (&self.image, self.disk, self.part) {
-            (Some(i), _, _) => format!("--image {} --offset {}", i.display(), self.offset),
-            (None, Some(d), Some(p)) => format!("--disk {d} --part {p}"),
-            _ => "?".into(),
+impl TargetSpec {
+    /// The CLI arguments selecting this target.
+    pub fn cli_args(&self) -> String {
+        match self {
+            TargetSpec::Image { path, offset } => format!("--image {} --offset {offset}", path.display()),
+            TargetSpec::Disk { disk, part } => format!("--disk {disk} --part {part}"),
+        }
+    }
+
+    /// Inverse of [`cli_args`](Self::cli_args).
+    pub fn parse_cli_args(s: &str) -> Option<Self> {
+        let s = s.trim();
+        if let Some(rest) = s.strip_prefix("--image ") {
+            let (path, offset) = rest.rsplit_once(" --offset ")?;
+            return Some(TargetSpec::Image { path: PathBuf::from(path), offset: offset.trim().parse().ok()? });
+        }
+        let mut it = s.split_whitespace();
+        match (it.next(), it.next(), it.next(), it.next(), it.next()) {
+            (Some("--disk"), Some(d), Some("--part"), Some(p), None) => {
+                Some(TargetSpec::Disk { disk: d.parse().ok()?, part: p.parse().ok()? })
+            }
+            _ => None,
         }
     }
 }
@@ -40,6 +48,18 @@ pub enum Window {
     Partition,
     /// From the partition start to the end of the free space after it.
     ToFreeEnd,
+}
+
+pub struct OpenOptions {
+    pub writable: bool,
+    pub lock: bool,
+    pub force_dismount: bool,
+    pub window: Window,
+}
+
+impl OpenOptions {
+    pub const READ_ONLY: OpenOptions =
+        OpenOptions { writable: false, lock: false, force_dismount: false, window: Window::Partition };
 }
 
 pub struct Opened {
@@ -61,30 +81,22 @@ pub struct DiskTarget {
     pub lock: Option<exfat_win::volume::VolumeLock>,
 }
 
-pub struct OpenOptions {
-    pub writable: bool,
-    pub lock: bool,
-    pub force_dismount: bool,
-    pub window: Window,
-}
-
-pub fn open(t: &Target, o: &OpenOptions) -> Result<Opened> {
-    if let Some(image) = &t.image {
-        let f = FileDevice::open(image, o.writable).with_context(|| format!("opening {}", image.display()))?;
-        let len = f.len().checked_sub(t.offset).context("offset beyond end of image")?;
-        let boxed: Box<dyn BlockDevice> = Box::new(f);
-        return Ok(Opened {
-            dev: SubDevice::new(boxed, t.offset, len)?,
-            offset: t.offset,
-            label: format!("image {}", image.display()),
-            #[cfg(windows)]
-            disk: None,
-        });
+pub fn open(t: &TargetSpec, o: &OpenOptions) -> Result<Opened> {
+    match t {
+        TargetSpec::Image { path, offset } => {
+            let f = FileDevice::open(path, o.writable).with_context(|| format!("opening {}", path.display()))?;
+            let len = f.len().checked_sub(*offset).context("offset beyond end of image")?;
+            let boxed: Box<dyn BlockDevice> = Box::new(f);
+            Ok(Opened {
+                dev: SubDevice::new(boxed, *offset, len)?,
+                offset: *offset,
+                label: format!("image {}", path.display()),
+                #[cfg(windows)]
+                disk: None,
+            })
+        }
+        TargetSpec::Disk { disk, part } => open_disk(*disk, *part, o),
     }
-    let (Some(d), Some(p)) = (t.disk, t.part) else {
-        bail!("specify --image <file> or --disk <n> --part <m>");
-    };
-    open_disk(d, p, o)
 }
 
 #[cfg(not(windows))]
@@ -135,6 +147,16 @@ fn open_disk(number: u32, part_no: u32, o: &OpenOptions) -> Result<Opened> {
 }
 
 impl Opened {
+    /// True when reading a mounted (unlocked) volume through the raw disk,
+    /// where reads may miss changes Windows has not flushed yet.
+    pub fn is_mounted_unlocked(&self) -> bool {
+        #[cfg(windows)]
+        if let Some(d) = &self.disk {
+            return d.lock.is_none() && d.volume.is_some();
+        }
+        false
+    }
+
     /// Current partition length for disk targets.
     pub fn partition_len(&self) -> Option<u64> {
         #[cfg(windows)]
@@ -144,18 +166,7 @@ impl Opened {
         None
     }
 
-    /// Warns when reading a mounted volume through the raw disk.
-    pub fn note_if_mounted(&self) {
-        #[cfg(windows)]
-        if let Some(d) = &self.disk
-            && d.lock.is_none()
-            && d.volume.is_some()
-        {
-            println!("note: the volume is mounted; raw reads may miss changes Windows has not flushed yet\n");
-        }
-    }
-
-    /// Before growing the file system: makes the partition at least `bytes` long.
+    /// Makes the partition at least `bytes` long. Returns whether it changed.
     #[cfg(windows)]
     pub fn ensure_partition_len(&mut self, bytes: u64) -> Result<bool> {
         use exfat_win::disk::PhysicalDisk;
@@ -188,11 +199,11 @@ impl Opened {
         Ok(false)
     }
 
-    /// The disks the journal must not be on.
+    /// Refuses a journal on the same disk as the target.
     #[cfg(windows)]
-    pub fn check_journal_location(&self, journal: &std::path::Path) -> Result<()> {
+    pub fn check_journal_location(&self, journal: &Path) -> Result<()> {
         let Some(d) = &self.disk else { return Ok(()) };
-        let dir = journal.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
+        let dir = parent_dir(journal);
         let disks = exfat_win::volume::disks_of_path(dir)
             .with_context(|| format!("finding the disk of {}", dir.display()))?;
         if disks.contains(&d.number) {
@@ -202,18 +213,39 @@ impl Opened {
     }
 
     #[cfg(not(windows))]
-    pub fn check_journal_location(&self, _journal: &std::path::Path) -> Result<()> {
+    pub fn check_journal_location(&self, _journal: &Path) -> Result<()> {
         Ok(())
     }
 
-    /// Re-reads the partition table so Windows picks up the new volume size.
+    /// Re-reads the partition table and releases the lock; Windows remounts
+    /// the volume on next access.
     pub fn finish(self) -> Result<()> {
         #[cfg(windows)]
         if let Some(d) = self.disk {
             drop(self.dev);
             exfat_win::disk::PhysicalDisk::open(d.number, true)?.update_properties()?;
-            drop(d.lock); // unlock; Windows remounts on next access
+            drop(d.lock);
         }
         Ok(())
+    }
+}
+
+pub(crate) fn parent_dir(p: &Path) -> &Path {
+    p.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cli_args_round_trip() {
+        for t in [
+            TargetSpec::Disk { disk: 3, part: 2 },
+            TargetSpec::Image { path: PathBuf::from(r"C:\some dir\a b.img"), offset: 1048576 },
+        ] {
+            assert_eq!(TargetSpec::parse_cli_args(&t.cli_args()), Some(t));
+        }
+        assert_eq!(TargetSpec::parse_cli_args("--disk x --part 1"), None);
     }
 }

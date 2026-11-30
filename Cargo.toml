@@ -1,6 +1,6 @@
-[workspace]
+﻿[workspace]
 resolver = "3"
-members = ["crates/core", "crates/win", "crates/cli"]
+members = ["crates/core", "crates/win", "crates/app", "crates/cli", "crates/gui"]
 
 [workspace.package]
 version = "0.1.0"
@@ -10,13 +10,18 @@ license = "MIT"
 [workspace.dependencies]
 exfat-core = { path = "crates/core" }
 exfat-win = { path = "crates/win" }
+exfat-app = { path = "crates/app" }
+thiserror = "2"
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow", "persistence"] }
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Security",
     "Win32_Storage_FileSystem",
     "Win32_System_IO",
     "Win32_System_Ioctl",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
 ] }
-thiserror = "2"
-anyhow = "1"
-clap = { version = "4", features = ["derive"] }

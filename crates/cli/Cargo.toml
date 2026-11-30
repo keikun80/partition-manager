@@ -5,14 +5,12 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
-[dependencies]
-exfat-core.workspace = true
-anyhow.workspace = true
-clap.workspace = true
-
 [features]
 # Test-only: enables the hidden --inject-crash-after/--inject-torn options of `extend`.
 fault-injection = []
 
-[target.'cfg(windows)'.dependencies]
-exfat-win.workspace = true
+[dependencies]
+exfat-core.workspace = true
+exfat-app.workspace = true
+anyhow.workspace = true
+clap.workspace = true

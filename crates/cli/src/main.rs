@@ -1,19 +1,16 @@
-mod target;
-
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand};
-use exfat_core::device::{BlockDevice, FileDevice};
-use exfat_core::exfat::boot::{BootSector, IN_PROGRESS_NAME};
+use exfat_app::format::{human, parse_size};
+use exfat_app::ops::{self, Event, ExtendOptions, Fault, Preview, PreviewKind, SizeSpec};
+use exfat_app::target::{self, Dev, OpenOptions, TargetSpec};
+use exfat_core::device::FileDevice;
 use exfat_core::exfat::{Volume, check};
-use exfat_core::grow::{self, GrowKind, GrowPlan, Stage};
-use exfat_core::journal::{Journal, JournalFile, JournalHeader};
+use exfat_core::grow::{GrowKind, GrowPlan, Stage};
 use exfat_core::mkfs::{self, MkfsOptions};
-
-use target::{Dev, OpenOptions, Target, Window};
 
 #[derive(Parser)]
 #[command(name = "exfat-grow", version, about = "Grow exFAT partitions into adjacent free space")]
@@ -83,6 +80,32 @@ enum Cmd {
     },
 }
 
+#[derive(Args, Clone)]
+struct Target {
+    /// Image file containing an exFAT volume
+    #[arg(long, conflicts_with_all = ["disk", "part"])]
+    image: Option<PathBuf>,
+    /// Byte offset of the volume inside the image (e.g. a partition start)
+    #[arg(long, default_value_t = 0)]
+    offset: u64,
+    /// Physical disk number (see `list`)
+    #[arg(long, requires = "part")]
+    disk: Option<u32>,
+    /// Partition number on that disk (see `list`)
+    #[arg(long, requires = "disk")]
+    part: Option<u32>,
+}
+
+impl Target {
+    fn spec(&self) -> Result<TargetSpec> {
+        match (&self.image, self.disk, self.part) {
+            (Some(path), _, _) => Ok(TargetSpec::Image { path: path.clone(), offset: self.offset }),
+            (None, Some(disk), Some(part)) => Ok(TargetSpec::Disk { disk, part }),
+            _ => bail!("specify --image <file> or --disk <n> --part <m>"),
+        }
+    }
+}
+
 /// Test-only crash simulation (needs the `fault-injection` build feature).
 #[derive(Args)]
 struct FaultArgs {
@@ -103,39 +126,24 @@ struct GrowArgs {
     size: String,
 }
 
-fn parse_size(s: &str) -> Result<u64> {
-    let s = s.trim();
-    let (num, mul) = match s.chars().last().map(|c| c.to_ascii_uppercase()) {
-        Some('K') => (&s[..s.len() - 1], 1u64 << 10),
-        Some('M') => (&s[..s.len() - 1], 1 << 20),
-        Some('G') => (&s[..s.len() - 1], 1 << 30),
-        Some('T') => (&s[..s.len() - 1], 1 << 40),
-        _ => (s, 1),
-    };
-    let n: u64 = num.parse().with_context(|| format!("invalid size {s:?}"))?;
-    n.checked_mul(mul).context("size overflows")
-}
-
-fn human(bytes: u64) -> String {
-    let units = ["B", "KiB", "MiB", "GiB", "TiB"];
-    let mut v = bytes as f64;
-    let mut u = 0;
-    while v >= 1024.0 && u + 1 < units.len() {
-        v /= 1024.0;
-        u += 1;
+impl GrowArgs {
+    fn size(&self) -> Result<SizeSpec> {
+        if self.size.eq_ignore_ascii_case("max") { Ok(SizeSpec::Max) } else { Ok(SizeSpec::Bytes(parse_size(&self.size)?)) }
     }
-    if u == 0 { format!("{bytes} B") } else { format!("{v:.2} {}", units[u]) }
 }
 
-const READ_ONLY: OpenOptions = OpenOptions { writable: false, lock: false, force_dismount: false, window: Window::Partition };
+const MOUNTED_NOTE: &str = "note: the volume is mounted; raw reads may miss changes Windows has not flushed yet\n";
 
 fn info(t: &Target) -> Result<ExitCode> {
-    let o = target::open(t, &READ_ONLY)?;
-    o.note_if_mounted();
+    let o = target::open(&t.spec()?, &OpenOptions::READ_ONLY)?;
+    if o.is_mounted_unlocked() {
+        println!("{MOUNTED_NOTE}");
+    }
+    let label = o.label.clone();
     let vol = Volume::open(o.dev)?;
     let b = vol.boot();
     let used = vol.bitmap.count_set();
-    println!("Target             : {}", o.label);
+    println!("Target             : {label}");
     println!("Volume size        : {} ({} sectors)", human(b.volume_bytes()), b.volume_length);
     println!("Sector / cluster   : {} B / {}", b.bytes_per_sector(), human(b.cluster_size()));
     println!("FAT                : offset {} sectors, length {} sectors, {} FAT(s)", b.fat_offset, b.fat_length, b.number_of_fats);
@@ -149,8 +157,13 @@ fn info(t: &Target) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-fn print_report(vol: &mut Volume<Dev>) -> Result<bool> {
-    let r = check(vol)?;
+fn run_check(t: &Target) -> Result<ExitCode> {
+    let o = target::open(&t.spec()?, &OpenOptions::READ_ONLY)?;
+    if o.is_mounted_unlocked() {
+        println!("{MOUNTED_NOTE}");
+    }
+    let mut vol: Volume<Dev> = Volume::open(o.dev)?;
+    let r = check(&mut vol)?;
     for w in &r.warnings {
         println!("warning: {w}");
     }
@@ -161,32 +174,13 @@ fn print_report(vol: &mut Volume<Dev>) -> Result<bool> {
         println!("error: ... and {} more", r.suppressed_errors);
     }
     println!("{} directories, {} files, {} clusters in use, {} lost", r.dirs, r.files, r.used_clusters, r.lost_clusters);
-    Ok(r.is_clean())
-}
-
-fn run_check(t: &Target) -> Result<ExitCode> {
-    let o = target::open(t, &READ_ONLY)?;
-    o.note_if_mounted();
-    let mut vol = Volume::open(o.dev)?;
-    if print_report(&mut vol)? {
+    if r.is_clean() {
         println!("OK: no errors found");
         Ok(ExitCode::SUCCESS)
     } else {
         println!("FAILED");
         Ok(ExitCode::from(1))
     }
-}
-
-fn target_sectors<D: BlockDevice>(vol: &Volume<D>, size: &str) -> Result<Option<u64>> {
-    if size.eq_ignore_ascii_case("max") {
-        return Ok(None);
-    }
-    let bytes = parse_size(size)?;
-    let bps = vol.boot().bytes_per_sector();
-    if bytes % bps != 0 {
-        bail!("size must be a multiple of the sector size ({bps} B)");
-    }
-    Ok(Some(bytes / bps))
 }
 
 fn print_plan(p: &GrowPlan) {
@@ -209,14 +203,39 @@ fn print_plan(p: &GrowPlan) {
     }
 }
 
+fn print_preview(p: &Preview, list_writes: bool) {
+    println!("Target        : {}", p.label);
+    match &p.kind {
+        PreviewKind::PartitionOnly { fs_bytes, partition_bytes } => {
+            println!(
+                "The file system ({}) is already larger than its partition ({}); only the partition will be extended.",
+                human(*fs_bytes),
+                human(*partition_bytes)
+            );
+        }
+        PreviewKind::Grow { plan, tx } => {
+            print_plan(plan);
+            println!(
+                "Writes        : {} ({} journaled)",
+                human(tx.total_bytes(Stage::Prepare) + tx.total_bytes(Stage::Commit)),
+                human(tx.total_bytes(Stage::Commit))
+            );
+            if list_writes {
+                println!();
+                for w in &tx.writes {
+                    println!("  {:?}\t@{:#014x}\t{:>12} B\t{}", w.stage, w.offset, w.data.len(), w.what);
+                }
+            }
+        }
+    }
+}
+
 fn run_plan(g: &GrowArgs) -> Result<ExitCode> {
-    let o = target::open(&g.target, &OpenOptions { window: Window::ToFreeEnd, ..READ_ONLY })?;
-    o.note_if_mounted();
-    println!("Target        : {}", o.label);
-    let mut vol = Volume::open(o.dev)?;
-    let target = target_sectors(&vol, &g.size)?;
-    let p = grow::plan(&mut vol, target)?;
-    print_plan(&p);
+    let p = ops::preview(&g.target.spec()?, g.size()?)?;
+    if p.mounted {
+        println!("{MOUNTED_NOTE}");
+    }
+    print_preview(&p, false);
     Ok(ExitCode::SUCCESS)
 }
 
@@ -228,44 +247,10 @@ fn confirm(prompt: &str) -> Result<bool> {
     Ok(matches!(line.trim(), "y" | "Y" | "yes"))
 }
 
-fn check_journal_path(t: &Target, j: &Path) -> Result<()> {
-    if j.exists() {
-        bail!("journal {} already exists; use a new path (or run recover with it)", j.display());
+fn print_event(e: Event) {
+    if let Event::Message(m) = e {
+        println!("{m}");
     }
-    if let Some(img) = &t.image {
-        let img = std::fs::canonicalize(img)?;
-        let dir = j.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
-        if std::fs::canonicalize(dir).is_ok_and(|d| d.join(j.file_name().unwrap_or_default()) == img) {
-            bail!("the journal cannot be the image itself");
-        }
-    }
-    Ok(())
-}
-
-/// Applies the transaction with journaling, optionally simulating a crash.
-fn apply(dev: &mut Dev, t: &grow::Transaction, j: &mut Journal, fault: &FaultArgs) -> exfat_core::Result<()> {
-    let Some(stop) = fault.inject_crash_after else {
-        return grow::apply_journaled(dev, t, j);
-    };
-    let mut commit_no = 0usize;
-    grow::tx::apply(dev, t, |d, _, w| {
-        if w.stage != Stage::Commit {
-            return Ok(());
-        }
-        j.record(d, w.offset, w.data.len())?;
-        if commit_no == stop {
-            if fault.inject_torn
-                && let grow::WriteData::Bytes(b) = &w.data
-            {
-                d.write_at(w.offset, &b[..b.len() / 2])?;
-                d.flush()?;
-            }
-            return Err(exfat_core::Error::Aborted(format!("injected crash before commit write {stop} ({})", w.what)));
-        }
-        commit_no += 1;
-        Ok(())
-    })?;
-    j.finish()
 }
 
 fn run_extend(
@@ -279,158 +264,48 @@ fn run_extend(
     if fault.inject_crash_after.is_some() && !cfg!(feature = "fault-injection") {
         bail!("crash injection needs a build with --features fault-injection");
     }
-    if let Some(j) = journal {
-        check_journal_path(&g.target, j)?;
-    }
-    let opts = OpenOptions { writable: !dry_run, lock: !dry_run, force_dismount, window: Window::ToFreeEnd };
-    let mut o = target::open(&g.target, &opts)?;
+    let spec = g.target.spec()?;
+    let size = g.size()?;
     if dry_run {
-        o.note_if_mounted();
-    }
-    if let Some(j) = journal {
-        o.check_journal_location(j)?;
-    }
-    println!("Target        : {}", o.label);
-    // Work on the device window through a reference, keeping `o` for the partition update.
-    let part_len = o.partition_len();
-    let mut vol = Volume::open(&mut o.dev)?;
-    if let Some(part_len) = part_len
-        && vol.boot().volume_bytes() > part_len
-    {
-        // A previous run grew the file system but not the partition.
-        let fs_bytes = vol.boot().volume_bytes();
-        println!("The file system ({}) is already larger than its partition ({}).", human(fs_bytes), human(part_len));
-        let ok = check(&mut vol)?.is_clean();
-        drop(vol);
-        if !ok {
-            bail!("the file system check failed; not touching the partition");
+        let p = ops::preview(&spec, size)?;
+        if p.mounted {
+            println!("{MOUNTED_NOTE}");
         }
-        if dry_run {
-            println!("would extend the partition to {}", human(fs_bytes));
-            return Ok(ExitCode::SUCCESS);
-        }
-        if !yes && !confirm("Extend the partition to match?")? {
-            println!("cancelled");
-            return Ok(ExitCode::from(1));
-        }
-        o.ensure_partition_len(fs_bytes)?;
-        o.finish()?;
-        println!("done: partition extended to {}", human(fs_bytes));
+        print_preview(&p, true);
         return Ok(ExitCode::SUCCESS);
     }
-    let target = target_sectors(&vol, &g.size)?;
-    let p = grow::plan(&mut vol, target)?;
-    print_plan(&p);
-    let t = grow::build_transaction(&mut vol, &p)?;
-    println!(
-        "Writes        : {} ({} journaled)",
-        human(t.total_bytes(Stage::Prepare) + t.total_bytes(Stage::Commit)),
-        human(t.total_bytes(Stage::Commit))
-    );
-    if dry_run {
-        println!();
-        for w in &t.writes {
-            println!("  {:?}\t@{:#014x}\t{:>12} B\t{}", w.stage, w.offset, w.data.len(), w.what);
-        }
-        return Ok(ExitCode::SUCCESS);
-    }
+    let opts = ExtendOptions {
+        size,
+        journal: journal.cloned().expect("required by clap"),
+        force_dismount,
+        fault: fault.inject_crash_after.map(|n| Fault { crash_after: n, torn: fault.inject_torn }),
+    };
+    let prepared = ops::prepare_extend(&spec, &opts)?;
+    print_preview(&prepared.preview, false);
     if !yes && !confirm("\nProceed? Back up important data first.")? {
         println!("cancelled");
         return Ok(ExitCode::from(1));
     }
-    let header = JournalHeader {
-        volume_serial: p.old.volume_serial,
-        volume_offset: o.offset,
-        volume_bytes: p.new_volume_length * p.old.bytes_per_sector(),
-        old_boot_sector: vol.boot_region.raw[..512].to_vec(),
-        description: format!("extend {} ({})", o.label, g.target.describe()),
-    };
-    drop(vol);
-
-    // All disk writes happen before the partition table changes: Windows only
-    // lets us write a volume's sectors while it is locked, and resizing the
-    // partition re-creates the volume (dropping the lock). The added space is
-    // unallocated until then, so writing there is allowed.
-    let jpath = journal.expect("required by clap");
-    let mut j = Journal::create(jpath, &header).with_context(|| format!("creating journal {}", jpath.display()))?;
-    if let Err(e) = apply(&mut o.dev, &t, &mut j, fault) {
-        bail!(
-            "{e}\nthe volume may be inconsistent. Do not use it; restore it with:\n  exfat-grow recover {} --journal {}",
-            g.target.describe(),
-            jpath.display()
-        );
-    }
-    let mut vol = Volume::open(&mut o.dev)?;
-    let ok = check(&mut vol)?.is_clean();
-    let size = vol.boot().volume_bytes();
-    drop(vol);
-    if !ok {
-        bail!(
-            "the file system was grown but the post-check found errors; the partition was not changed. To undo:\n  \
-             exfat-grow recover {} --journal {}",
-            g.target.describe(),
-            jpath.display()
-        );
-    }
-    match o.ensure_partition_len(size) {
-        Ok(true) => println!("partition extended to {}", human(size)),
-        Ok(false) => {}
-        Err(e) => bail!(
-            "{e:#}\nthe file system was grown but the partition could not be extended. Either retry with:\n  \
-             exfat-grow extend {} --journal <new journal>\nor undo with:\n  exfat-grow recover {} --journal {}",
-            g.target.describe(),
-            g.target.describe(),
-            jpath.display()
-        ),
-    }
-    o.finish()?;
-    println!("done: volume is now {}, check OK", human(size));
+    let out = prepared.run(&mut print_event)?;
+    println!("done: volume is now {}, check OK", human(out.volume_bytes));
     Ok(ExitCode::SUCCESS)
 }
 
-fn run_recover(t: &Target, journal: &PathBuf, yes: bool, force_dismount: bool) -> Result<ExitCode> {
-    let mut jf = JournalFile::open(journal).with_context(|| format!("reading journal {}", journal.display()))?;
-    let h = jf.header.clone();
-    println!("Journal       : {}", h.description);
-    println!("Saved data    : {} records, {}", jf.record_count(), human(jf.saved_bytes()));
-    if jf.complete {
+fn run_recover(t: &Target, journal: &std::path::Path, yes: bool, force_dismount: bool) -> Result<ExitCode> {
+    let s = ops::inspect_journal(journal)?;
+    println!("Journal       : {}", s.description);
+    println!("Saved data    : {} records, {}", s.records, human(s.saved_bytes));
+    if s.complete {
         println!("The operation completed; nothing to recover.");
         return Ok(ExitCode::SUCCESS);
-    }
-    let mut o = target::open(t, &OpenOptions { writable: true, lock: true, force_dismount, window: Window::Partition })?;
-    if h.volume_offset != o.offset {
-        bail!("the journal is for a volume at offset {}, this one is at {}", h.volume_offset, o.offset);
-    }
-    let mut s0 = [0u8; 512];
-    o.dev.read_at(0, &mut s0)?;
-    if &s0[3..11] == IN_PROGRESS_NAME {
-        // Interrupted commit: the serial field is still valid.
-        let serial = u32::from_le_bytes(s0[100..104].try_into().unwrap());
-        if serial != h.volume_serial {
-            bail!("volume serial {serial:08X} does not match the journal ({:08X})", h.volume_serial);
-        }
-        println!("Volume        : interrupted extend detected (serial {serial:08X})");
-    } else {
-        match BootSector::parse(&s0) {
-            Ok(b) if b.volume_serial != h.volume_serial => {
-                bail!("volume serial {:08X} does not match the journal ({:08X})", b.volume_serial, h.volume_serial)
-            }
-            Ok(_) => {}
-            Err(e) => println!("warning: current boot sector unreadable ({e}); continuing"),
-        }
     }
     if !yes && !confirm("Restore the volume to its state before the extend?")? {
         println!("cancelled");
         return Ok(ExitCode::from(1));
     }
-    jf.rollback(&mut o.dev)?;
-    let mut vol = Volume::open(&mut o.dev)?;
-    let ok = check(&mut vol)?.is_clean();
-    let size = vol.boot().volume_bytes();
-    drop(vol);
-    o.finish()?;
-    println!("restored: volume is {}, check {}", human(size), if ok { "OK" } else { "FAILED" });
-    Ok(if ok { ExitCode::SUCCESS } else { ExitCode::from(1) })
+    let out = ops::recover(&t.spec()?, journal, force_dismount, &mut print_event)?;
+    println!("restored: volume is {}, check {}", human(out.volume_bytes), if out.clean { "OK" } else { "FAILED" });
+    Ok(if out.clean { ExitCode::SUCCESS } else { ExitCode::from(1) })
 }
 
 fn run_mkfs(image: &PathBuf, size: &str, cluster: &str, fat_slack: u32, force: bool) -> Result<ExitCode> {
@@ -445,7 +320,7 @@ fn run_mkfs(image: &PathBuf, size: &str, cluster: &str, fat_slack: u32, force: b
     let f = std::fs::File::create(image)?;
     f.set_len(size)?;
     drop(f);
-    let mut dev = FileDevice::open(image, true)?;
+    let mut dev = FileDevice::open(image, true).with_context(|| format!("opening {}", image.display()))?;
     let opts = MkfsOptions {
         sectors_per_cluster_shift: (cluster.trailing_zeros() - 9) as u8,
         fat_slack_sectors: fat_slack,
@@ -458,58 +333,24 @@ fn run_mkfs(image: &PathBuf, size: &str, cluster: &str, fat_slack: u32, force: b
 
 #[cfg(windows)]
 fn run_list() -> Result<ExitCode> {
-    use exfat_win::disk::PhysicalDisk;
-    use exfat_win::layout::Style;
-
-    fn fs_name(s: &[u8]) -> &'static str {
-        match () {
-            _ if &s[3..11] == b"EXFAT   " => "exFAT",
-            _ if &s[3..11] == b"NTFS    " => "NTFS",
-            _ if &s[3..7] == b"ReFS" => "ReFS",
-            _ if &s[82..87] == b"FAT32" => "FAT32",
-            _ if &s[54..59] == b"FAT16" || &s[54..59] == b"FAT12" => "FAT",
-            _ => "-",
-        }
-    }
-
-    let volumes = exfat_win::volume::list_volumes().unwrap_or_default();
-    let mut found = 0;
-    for n in 0..64 {
-        let mut disk = match PhysicalDisk::open(n, false) {
-            Ok(d) => d,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(e) => return Err(e.into()),
-        };
-        found += 1;
-        let layout = disk.layout()?;
-        let style = match layout.style() {
-            Style::Mbr => "MBR",
-            Style::Gpt => "GPT",
-            Style::Raw => "RAW",
-        };
-        println!("Disk {n}: {} ({style}, {} B sectors)", human(disk.size), disk.sector_size);
-        for p in layout.partitions() {
-            let mut s = [0u8; 512];
-            let fs = if disk.read_at(p.start, &mut s).is_ok() { fs_name(&s) } else { "?" };
-            let free = layout.free_end(&p, disk.size, disk.sector_size as u64) - p.end();
-            let mounts = volumes
-                .iter()
-                .find(|v| v.extents.iter().any(|e| e.disk == n && e.start == p.start))
-                .map(|v| v.mount_points.join(" "))
-                .unwrap_or_default();
-            let logical = if layout.is_logical(&p) { " logical" } else { "" };
+    let disks = exfat_app::disks::list_disks()?;
+    for d in &disks {
+        println!("Disk {}: {} ({}, {} B sectors)", d.number, human(d.size), d.style, d.sector_size);
+        for p in &d.partitions {
             println!(
-                "  part {:<3} {:>12} at {:>12}  {:<6} {:<16}{logical} free after: {:>12}  {mounts}",
+                "  part {:<3} {:>12} at {:>12}  {:<6} {:<16}{} free after: {:>12}  {}",
                 p.number,
                 human(p.length),
                 human(p.start),
-                fs,
-                p.type_label(),
-                if free > 0 { human(free) } else { "-".into() },
+                p.fs,
+                p.type_label,
+                if p.logical { " logical" } else { "" },
+                if p.free_after > 0 { human(p.free_after) } else { "-".into() },
+                p.mount_points.join(" "),
             );
         }
     }
-    if found == 0 {
+    if disks.is_empty() {
         println!("no disks found");
     }
     Ok(ExitCode::SUCCESS)

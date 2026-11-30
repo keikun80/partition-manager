@@ -1,0 +1,19 @@
+[package]
+name = "exfat-grow-gui"
+description = "Graphical exFAT partition grower"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "exfat-grow-gui"
+path = "src/main.rs"
+
+[dependencies]
+exfat-core.workspace = true
+exfat-app.workspace = true
+anyhow.workspace = true
+eframe.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+exfat-win.workspace = true

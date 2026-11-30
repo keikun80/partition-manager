@@ -14,6 +14,8 @@ pub mod layout;
 #[cfg(windows)]
 pub mod disk;
 #[cfg(windows)]
+pub mod elevation;
+#[cfg(windows)]
 mod handle;
 #[cfg(windows)]
 pub mod volume;
