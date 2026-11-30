@@ -11,9 +11,11 @@ mod diskmap;
 fn main() -> eframe::Result {
     use eframe::egui;
 
+    let icon = egui::IconData { rgba: include_bytes!("../../../assets/icon-64.rgba").to_vec(), width: 64, height: 64 };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("exFAT 파티션 확장")
+            .with_title(concat!("exFAT 파티션 확장 ", env!("CARGO_PKG_VERSION")))
+            .with_icon(std::sync::Arc::new(icon))
             .with_inner_size([1040.0, 700.0])
             .with_min_inner_size([760.0, 480.0]),
         ..Default::default()

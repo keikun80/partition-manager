@@ -17,3 +17,6 @@ eframe.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 exfat-win.workspace = true
+
+[build-dependencies]
+winresource.workspace = true

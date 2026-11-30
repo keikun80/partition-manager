@@ -52,6 +52,7 @@ enum Cmd {
     Recover {
         #[command(flatten)]
         target: Target,
+        /// Journal file written by the interrupted extend
         #[arg(long)]
         journal: PathBuf,
         /// Do not ask for confirmation
